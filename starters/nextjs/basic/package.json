@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "tsx --test test/*.test.ts",
     "set-admin-claim": "node scripts/set-admin-claim.cjs",
     "create-admin-user": "node scripts/create-admin-user.cjs"
   },
@@ -27,6 +28,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.2.6",
     "tailwindcss": "^4",
+    "tsx": "^4.23.16",
     "typescript": "^5"
   }
 }

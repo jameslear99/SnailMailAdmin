@@ -11,6 +11,10 @@ import {
 } from "@/lib/firebase-storage-url";
 import { loadProfileForSnailPreview } from "@/lib/load-snail-profile-for-preview";
 import {
+  completeSnailLook,
+  type CatalogPickAsset,
+} from "@/lib/complete-snail-look";
+import {
   parseSnailLookFromProfile,
   snailLookFingerprint,
   type ParsedSnailLook,
@@ -83,25 +87,9 @@ async function loadRecolorPolicy(db: Firestore) {
   return parseSnailArtRecolorPolicy(serializeDoc(snap.data() ?? undefined) ?? undefined);
 }
 
-type CatalogAsset = {
-  id: string;
-  category: SnailArtCategory;
+type CatalogAsset = CatalogPickAsset & {
   storagePath: string;
 };
-
-function hashSeed(seed: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < seed.length; i++) {
-    h ^= seed.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-
-function pickCatalogId(assets: CatalogAsset[], seed: string): string | undefined {
-  if (assets.length === 0) return undefined;
-  return assets[hashSeed(seed) % assets.length]!.id;
-}
 
 function snailIdFromProfile(profile: Record<string, unknown> | null, uid: string): string {
   const snail = profile?.snail;
@@ -125,10 +113,15 @@ async function loadPublishedCatalogAssets(db: Firestore): Promise<Map<SnailArtCa
     if (!category || !SNAIL_ART_CATEGORIES.includes(category as SnailArtCategory)) continue;
     if (!storagePath) continue;
     if (status && status !== "published") continue;
+    const stackOrder =
+      typeof data.stackOrder === "number" && Number.isFinite(data.stackOrder)
+        ? data.stackOrder
+        : 0;
     byCategory.get(category as SnailArtCategory)!.push({
       id: doc.id,
       category: category as SnailArtCategory,
       storagePath,
+      stackOrder,
     });
   }
   return byCategory;
@@ -143,7 +136,7 @@ async function completeLookFromCatalog(
   look: ParsedSnailLook | null,
   seed: string,
 ): Promise<ParsedSnailLook | null> {
-  const required: SnailArtCategory[] = ["antenna", "body", "shell", "face"];
+  const required = ["antenna", "body", "shell", "face"] as const;
   const missing = !look || required.some((cat) => {
     const id =
       cat === "antenna" ? look.antennaAssetId :
@@ -155,27 +148,17 @@ async function completeLookFromCatalog(
   if (look && !missing) return look;
 
   const byCategory = await loadPublishedCatalogAssets(db);
-  const pick = (cat: SnailArtCategory, current?: string): string => {
-    if (current) return current;
-    return pickCatalogId(byCategory.get(cat) ?? [], `${seed}:${cat}`) ?? "";
-  };
-
-  const antennaAssetId = pick("antenna", look?.antennaAssetId);
-  const bodyAssetId = pick("body", look?.bodyAssetId);
-  const shellAssetId = pick("shell", look?.shellAssetId);
-  const faceAssetId = pick("face", look?.faceAssetId);
-  if (!antennaAssetId || !bodyAssetId || !shellAssetId || !faceAssetId) return look;
-
-  return {
-    antennaAssetId,
-    bodyAssetId,
-    shellAssetId,
-    faceAssetId,
-    accessoryAssetId: look?.accessoryAssetId,
-    antennaColor: look?.antennaColor ?? "#6e8b5e",
-    bodyColor: look?.bodyColor ?? "#6e8b5e",
-    shellColor: look?.shellColor ?? "#8b9e7a",
-  };
+  const pickCatalog = new Map(
+    [...byCategory.entries()].map(([cat, assets]) => [
+      cat,
+      assets.map((asset) => ({
+        id: asset.id,
+        category: asset.category,
+        stackOrder: asset.stackOrder,
+      })),
+    ]),
+  );
+  return completeSnailLook(look, pickCatalog, seed);
 }
 
 async function loadProfileForUid(
@@ -347,7 +330,8 @@ export async function resolveSnailPreviewUrl(
 
   const trimmed = uid.trim();
   const profile = await loadProfileForUid(db, trimmed);
-  const look = parseSnailLookFromProfile(profile);
+  let look = parseSnailLookFromProfile(profile);
+  look = await completeLookFromCatalog(db, look, snailIdFromProfile(profile, trimmed));
   if (!look) return null;
 
   const objectPath = storagePathFor(trimmed, size, snailLookFingerprint(look));

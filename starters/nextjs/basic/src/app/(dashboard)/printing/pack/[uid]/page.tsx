@@ -18,6 +18,8 @@ type QueueDetailPayload = {
   addressLines?: string[];
   items: PrintQueueItem[];
   count: number;
+  addressComplete?: boolean;
+  waitingOnAddressItems?: PrintQueueItem[];
 };
 
 export default function PrintPackPage() {
@@ -205,6 +207,28 @@ export default function PrintPackPage() {
         {error ? <p className="text-sm text-red-700">{error}</p> : null}
         {busy && !data ? <p className="text-[#5C564D]">Loading…</p> : null}
 
+        {data && data.addressComplete === false ? (
+          <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+            Mailing address is missing or incomplete. Current fan-out keeps monthly cards as{" "}
+            <code className="text-xs">digital_only</code> until the address is complete.
+          </p>
+        ) : null}
+
+        {data && (data.waitingOnAddressItems?.length ?? 0) > 0 ? (
+          <section className="space-y-2">
+            <h2 className="text-sm font-medium text-[#2E2A24]">Waiting on address</h2>
+            <ul className="space-y-1 text-xs text-[#5C564D]">
+              {data.waitingOnAddressItems!.map((item) => (
+                <li key={item.deliveryId} className="rounded-md border border-amber-200 bg-amber-50/70 px-2 py-1.5">
+                  <span className="font-mono">{item.mailPostId.slice(0, 10)}…</span>
+                  <span className="mx-1.5">·</span>
+                  {item.deliveryStatus ?? "digital_only"}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
         {data && data.count === 0 ? (
           <p className="text-[#5C564D]">Nothing to print or ship for this user right now.</p>
         ) : null}
@@ -252,7 +276,7 @@ export default function PrintPackPage() {
                       </p>
                       {item.deliveryStatus === "missing_address" ? (
                         <p className="mt-1 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-950">
-                          missing_address — add address before shipping.
+                          Address incomplete — this leftover row is not in the print queue.
                         </p>
                       ) : null}
                       {item.mailPost ? (

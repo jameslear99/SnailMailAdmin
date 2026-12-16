@@ -7,6 +7,7 @@ import {
   resolveReceivesPhysicalMail,
   setPhysicalMailEntitlement,
 } from "@/lib/physical-mail-entitlement";
+
 import { requireAdminApi } from "@/lib/require-admin-api";
 import { serializeDoc } from "@/lib/serialize-firestore";
 
@@ -33,11 +34,13 @@ export async function GET(
     const userData = userSnap.data() ?? {};
     const publicData = publicSnap.data() ?? {};
     const override = userData.physicalMailEntitlementOverride ?? null;
+    const subscription = userData.snailmailSubscription as { active?: unknown } | undefined;
 
     return NextResponse.json({
       uid,
       receivesPhysicalMail: resolveReceivesPhysicalMail(userData, publicData),
       publicProfileFlag: publicData.receivesPhysicalMail === true,
+      subscriptionActive: subscription?.active === true,
       override: override ? serializeDoc(override as Record<string, unknown>) : null,
     });
   } catch (e) {
@@ -81,15 +84,13 @@ export async function PATCH(
         return NextResponse.json({ error: "User not found" }, { status: 404 });
       }
 
-      await clearPhysicalMailEntitlementOverride(db, uid);
-      const [userData, publicData] = await Promise.all([
-        db.collection("users").doc(uid).get().then((s) => s.data() ?? {}),
-        db.collection("publicProfiles").doc(uid).get().then((s) => s.data() ?? {}),
-      ]);
+      const cleared = await clearPhysicalMailEntitlementOverride(db, uid);
 
       return NextResponse.json({
         uid,
-        receivesPhysicalMail: resolveReceivesPhysicalMail(userData, publicData),
+        receivesPhysicalMail: cleared.receivesPhysicalMail,
+        flippedDeliveries: cleared.flippedDeliveries,
+        unqueuedDeliveries: cleared.unqueuedDeliveries,
         clearedOverride: true,
       });
     } catch (e) {
@@ -118,7 +119,7 @@ export async function PATCH(
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
-    const { flippedDeliveries } = await setPhysicalMailEntitlement(db, {
+    const { flippedDeliveries, unqueuedDeliveries } = await setPhysicalMailEntitlement(db, {
       uid,
       receivesPhysicalMail: body.receivesPhysicalMail,
       grantedBy: auth.uid,
@@ -131,6 +132,7 @@ export async function PATCH(
       uid,
       receivesPhysicalMail,
       flippedDeliveries,
+      unqueuedDeliveries,
     });
   } catch (e) {
     console.error(e);

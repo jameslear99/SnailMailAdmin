@@ -67,13 +67,11 @@ export function parseSnailLookFromProfile(
   return null;
 }
 
-function parseSnailLookRecord(look: Record<string, unknown>): ParsedSnailLook | null {
+function parseSnailLookRecord(look: Record<string, unknown>): ParsedSnailLook {
   const antennaAssetId = typeof look.antennaAssetId === "string" ? look.antennaAssetId.trim() : "";
   const bodyAssetId = typeof look.bodyAssetId === "string" ? look.bodyAssetId.trim() : "";
   const shellAssetId = typeof look.shellAssetId === "string" ? look.shellAssetId.trim() : "";
   const faceAssetId = typeof look.faceAssetId === "string" ? look.faceAssetId.trim() : "";
-
-  if (!antennaAssetId || !bodyAssetId || !shellAssetId || !faceAssetId) return null;
 
   const accessoryRaw = look.accessoryAssetId;
   const accessoryAssetId =
@@ -102,7 +100,7 @@ function parseSnailLookFromLegacyAppearance(
   const shellAssetId = typeof appearance.shellAssetId === "string" ? appearance.shellAssetId.trim() : "";
   const faceAssetId = typeof appearance.faceAssetId === "string" ? appearance.faceAssetId.trim() : "";
 
-  if (!antennaAssetId || !bodyAssetId || !shellAssetId || !faceAssetId) return null;
+  if (!antennaAssetId && !bodyAssetId && !shellAssetId && !faceAssetId) return null;
 
   const accessoryRaw =
     typeof equippedAccessoryId === "string" && equippedAccessoryId.trim()
