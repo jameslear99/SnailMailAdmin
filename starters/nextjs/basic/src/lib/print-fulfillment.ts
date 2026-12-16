@@ -1,10 +1,11 @@
 /**
  * In-house print queue metrics for `mailPosts/.../deliveries`.
  *
- * **Admin print queue** includes every delivery that is not `skipped_ineligible`
- * and not yet `physicalPrintedAt` — including `missing_address` so ops see
- * cards waiting on profile addresses. **In-app mailbox** metrics still exclude
- * `missing_address` and `skipped_ineligible` via [isEligibleMailRow].
+ * **Admin print queue** includes unprinted `awaiting_print` rows only, matching
+ * Lob. Missing or incomplete addresses are written as `digital_only` by current
+ * Functions; those monthly rows show in the waiting-on-address queue when the
+ * recipient still cannot be mailed. **In-app mailbox** metrics still exclude
+ * leftover `missing_address` and `skipped_ineligible` via [isEligibleMailRow].
  */
 
 import { Timestamp } from "firebase-admin/firestore";
@@ -36,6 +37,8 @@ export type DeliveryDocShape = {
   isPhysicallyPrinted?: boolean;
   /** Fan-out time (ISO string or Firestore Timestamp). */
   createdAt?: unknown;
+  includeInMonthlyMail?: unknown;
+  physicalMailRequested?: unknown;
 };
 
 function firestoreTimeToMs(v: unknown): number | null {
@@ -72,12 +75,25 @@ export function isDigitallyReceived(d: DeliveryDocShape): boolean {
   return isEligibleMailRow(d) && d.isDigitallyUnlocked === true;
 }
 
-/** Physical ops queue: entitled postcard obligations not yet printed. */
+/** Physical ops queue: unprinted `awaiting_print` rows, matching Lob. */
 export function isInPrintQueue(d: DeliveryDocShape): boolean {
+  return (d.deliveryStatus ?? "") === "awaiting_print" && !hasPhysicalPrint(d);
+}
+
+/**
+ * Monthly cards that stayed digital because the mailing address is missing
+ * or incomplete. Legacy `missing_address` rows are included so leftover
+ * queue items remain visible.
+ */
+export function isWaitingOnAddressDelivery(d: DeliveryDocShape): boolean {
+  if (hasPhysicalPrint(d)) return false;
   const st = d.deliveryStatus ?? "";
-  if (DELIVERY_STATUS_NO_POSTCARD.has(st)) return false;
-  if (st === DELIVERY_STATUS_DIGITAL_ONLY) return false;
-  return !hasPhysicalPrint(d);
+  if (st === "missing_address") return true;
+  if (st !== DELIVERY_STATUS_DIGITAL_ONLY) return false;
+  if (d.physicalMailRequested === false) return false;
+  if (d.includeInMonthlyMail === false) return false;
+  if (d.includeInMonthlyMail === true) return true;
+  return d.physicalMailRequested === true;
 }
 
 export type RecipientRollup = {
@@ -88,8 +104,10 @@ export type RecipientRollup = {
   postsReceived: number;
   /** Subset with physicalPrintedAt set. */
   postsPhysicallyFulfilled: number;
-  /** Eligible deliveries not yet marked printed/shipped (`awaiting_print`, `missing_address`, etc.). */
+  /** Unprinted `awaiting_print` deliveries. */
   queueCount: number;
+  /** Monthly `digital_only` (or leftover `missing_address`) rows waiting on a complete address. */
+  waitingOnAddressCount: number;
   /** Sum of ad slot counts on unlocked eligible rows. */
   adSlotsOnReceived: number;
   /** Sum of ad slot counts on physically fulfilled rows. */
@@ -119,6 +137,7 @@ export function emptyRollup(recipientUid: string): RecipientRollup {
     postsReceived: 0,
     postsPhysicallyFulfilled: 0,
     queueCount: 0,
+    waitingOnAddressCount: 0,
     adSlotsOnReceived: 0,
     adSlotsOnPrinted: 0,
   };
@@ -141,6 +160,7 @@ export function consumeDeliveryIntoRollup(
   const received = isDigitallyReceived(d);
   const printed = isEligibleMailRow(d) && hasPhysicalPrint(d);
   const queue = isInPrintQueue(d);
+  const waitingOnAddress = isWaitingOnAddressDelivery(d);
 
   if (received) {
     r.postsReceived += 1;
@@ -152,6 +172,9 @@ export function consumeDeliveryIntoRollup(
   }
   if (queue) {
     r.queueCount += 1;
+  }
+  if (waitingOnAddress) {
+    r.waitingOnAddressCount += 1;
   }
 
   const status = d.deliveryStatus ?? "";

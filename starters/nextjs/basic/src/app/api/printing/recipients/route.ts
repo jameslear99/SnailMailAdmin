@@ -8,12 +8,20 @@ import {
   type DeliveryDocShape,
   type RecipientRollup,
 } from "@/lib/print-fulfillment";
+import { userDocToLobAddress } from "@/lib/lob-address";
 import { forEachDeliveryPage } from "@/lib/printing-delivery-scan";
 import { requireAdminApi } from "@/lib/require-admin-api";
 
 type UserDoc = {
   displayName?: unknown;
   username?: unknown;
+  address?: unknown;
+  mailingAddress?: unknown;
+  privateAddress?: unknown;
+  shippingAddress?: unknown;
+  profile?: unknown;
+  name?: unknown;
+  fullName?: unknown;
 };
 
 function readDelivery(data: Record<string, unknown>): DeliveryDocShape {
@@ -68,11 +76,13 @@ export async function GET(req: Request) {
       const user = usersById.get(uid);
       const displayName = typeof user?.displayName === "string" ? user.displayName : undefined;
       const username = typeof user?.username === "string" ? user.username : undefined;
+      const addressComplete = userDocToLobAddress(user as Record<string, unknown> | undefined).ok;
       return {
         ...base,
         displayName,
         username,
         recipientUid: uid,
+        waitingOnAddressCount: addressComplete ? 0 : base.waitingOnAddressCount,
       };
     });
 

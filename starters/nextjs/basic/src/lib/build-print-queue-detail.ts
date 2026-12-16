@@ -1,7 +1,13 @@
 import type { DocumentSnapshot, Firestore, QueryDocumentSnapshot } from "firebase-admin/firestore";
 
 import { mailingAddressLinesFromUserDoc } from "@/lib/mailing-address";
-import { isInPrintQueue, type DeliveryDocShape, type PrintQueueItem } from "@/lib/print-fulfillment";
+import {
+  isInPrintQueue,
+  isWaitingOnAddressDelivery,
+  type DeliveryDocShape,
+  type PrintQueueItem,
+} from "@/lib/print-fulfillment";
+import { userDocToLobAddress } from "@/lib/lob-address";
 import {
   isAwaitingPrintUnprinted,
   queryRecipientAwaitingPrintDeliveries,
@@ -15,6 +21,8 @@ export type QueueDetailPayload = {
   addressLines: string[];
   items: PrintQueueItem[];
   count: number;
+  addressComplete: boolean;
+  waitingOnAddressItems: PrintQueueItem[];
 };
 
 export type QueueDetailScope = "print_queue" | "awaiting_print";
@@ -106,6 +114,10 @@ export async function buildQueueDetailForRecipient(
 
   const docs = await loadDeliveryDocs(db, recipientTrim, scope);
   const items = await docsToQueueItems(db, docs, scope, postCache);
+  const addressComplete = userDocToLobAddress(user).ok;
+  const waitingOnAddressItems = addressComplete
+    ? []
+    : await waitingOnAddressItemsFromDocs(db, docs, postCache);
 
   return {
     recipientUid: recipientTrim,
@@ -113,7 +125,43 @@ export async function buildQueueDetailForRecipient(
     addressLines,
     items,
     count: items.length,
+    addressComplete,
+    waitingOnAddressItems,
   };
+}
+
+async function waitingOnAddressItemsFromDocs(
+  db: Firestore,
+  docs: QueryDocumentSnapshot[],
+  postCache: Map<string, Record<string, unknown> | null>,
+): Promise<PrintQueueItem[]> {
+  const items: PrintQueueItem[] = [];
+  for (const doc of docs) {
+    const d = doc.data() as DeliveryDocShape;
+    if (!isWaitingOnAddressDelivery(d)) continue;
+    const mailPostId = typeof d.mailPostId === "string" ? d.mailPostId : "";
+    if (!mailPostId) continue;
+
+    let mailPost = postCache.get(mailPostId);
+    if (mailPost === undefined) {
+      const ps = await db.collection("mailPosts").doc(mailPostId).get();
+      mailPost = ps.exists ? serializeDoc(ps.data())! : null;
+      postCache.set(mailPostId, mailPost);
+    }
+
+    const ser = serializeDoc(doc.data())!;
+    items.push({
+      deliveryId: doc.id,
+      mailPostId,
+      deliveryStatus: typeof ser.deliveryStatus === "string" ? ser.deliveryStatus : undefined,
+      digitalUnlockAt: typeof ser.digitalUnlockAt === "string" ? ser.digitalUnlockAt : undefined,
+      createdAt: typeof ser.createdAt === "string" ? ser.createdAt : undefined,
+      isDigitallyUnlocked: ser.isDigitallyUnlocked === true,
+      mailPost,
+    });
+  }
+  items.sort((a, b) => sortKeyForItem(a) - sortKeyForItem(b));
+  return items;
 }
 
 /** Build queue items for explicit delivery ids (e.g. resubmitting a prior print job). */

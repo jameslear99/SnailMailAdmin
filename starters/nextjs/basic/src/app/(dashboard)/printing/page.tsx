@@ -15,6 +15,7 @@ type RecipientRow = {
   postsReceived: number;
   postsPhysicallyFulfilled: number;
   queueCount: number;
+  waitingOnAddressCount?: number;
   adSlotsOnReceived: number;
   adSlotsOnPrinted: number;
   lastMailSentAt?: string;
@@ -106,15 +107,18 @@ export default function PrintingQueuePage() {
     };
   }, [load]);
 
-  const { needsPrint, caughtUp } = useMemo(() => {
+  const { needsPrint, waitingOnAddress, caughtUp } = useMemo(() => {
     const needs: RecipientRow[] = [];
+    const waiting: RecipientRow[] = [];
     const rest: RecipientRow[] = [];
     for (const r of recipients) {
       if (r.queueCount > 0) needs.push(r);
+      else if ((r.waitingOnAddressCount ?? 0) > 0) waiting.push(r);
       else rest.push(r);
     }
     needs.sort((a, b) => b.queueCount - a.queueCount);
-    return { needsPrint: needs, caughtUp: rest };
+    waiting.sort((a, b) => (b.waitingOnAddressCount ?? 0) - (a.waitingOnAddressCount ?? 0));
+    return { needsPrint: needs, waitingOnAddress: waiting, caughtUp: rest };
   }, [recipients]);
 
   const totalCardsWaiting = useMemo(
@@ -637,6 +641,41 @@ export default function PrintingQueuePage() {
               </div>
             )}
           </section>
+
+          {waitingOnAddress.length > 0 ? (
+            <section className="space-y-3">
+              <h2 className="text-lg font-medium text-[#2E2A24]">Waiting on address</h2>
+              <p className="text-sm text-[#5C564D]">
+                These recipients have monthly cards that stayed digital because the mailing address is
+                missing or incomplete. Current fan-out writes <code className="text-xs">digital_only</code> in
+                that case.
+              </p>
+              <ul className="divide-y divide-[#C8D5B9]/40 rounded-xl border border-[#C8D5B9]/60 bg-[#FDFBF7]">
+                {waitingOnAddress.map((r) => (
+                  <li key={r.recipientUid} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
+                    <div className="min-w-0">
+                      <span className="font-medium text-[#2E2A24]">{r.displayName ?? "—"}</span>
+                      {r.username ? <span className="text-[#5C564D]"> · @{r.username}</span> : null}
+                    </div>
+                    <div className="flex items-center gap-4 text-xs text-[#5C564D]">
+                      <span className="tabular-nums">
+                        {r.waitingOnAddressCount} card{(r.waitingOnAddressCount ?? 0) === 1 ? "" : "s"}
+                      </span>
+                      <Link
+                        href={`/printing/pack/${encodeURIComponent(r.recipientUid)}`}
+                        className="text-[#4F6E43] hover:underline"
+                      >
+                        View
+                      </Link>
+                      <Link href={`/users/${encodeURIComponent(r.recipientUid)}`} className="text-[#4F6E43] hover:underline">
+                        Profile
+                      </Link>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
 
           {caughtUp.length > 0 ? (
             <section className="space-y-3">

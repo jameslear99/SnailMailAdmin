@@ -11,6 +11,7 @@ type PhysicalMailEntitlement = {
   uid: string;
   receivesPhysicalMail: boolean;
   publicProfileFlag: boolean;
+  subscriptionActive: boolean;
   override: {
     active?: boolean;
     reason?: string;
@@ -82,13 +83,15 @@ export default function UserDetailPage() {
       const data = (await res.json()) as {
         receivesPhysicalMail: boolean;
         flippedDeliveries?: number;
+        unqueuedDeliveries?: number;
       };
       await loadEntitlement();
       const flipped = data.flippedDeliveries ?? 0;
+      const unqueued = data.unqueuedDeliveries ?? 0;
       setEntitlementMessage(
         receivesPhysicalMail
-          ? `Granted physical mail.${flipped > 0 ? ` ${flipped} recent digital-only delivery(ies) moved to the print queue.` : ""}`
-          : "Revoked physical mail. Future posts will be digital-only for this user.",
+          ? `Granted physical mail.${flipped > 0 ? ` ${flipped} recent monthly digital-only delivery(ies) moved to the print queue.` : ""}`
+          : `Revoked physical mail. Future posts will be digital-only for this user.${unqueued > 0 ? ` ${unqueued} already-queued card(s) were removed from the print queue.` : ""}`,
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Entitlement update failed");
@@ -116,7 +119,7 @@ export default function UserDetailPage() {
       }
       await loadEntitlement();
       setEntitlementMessage(
-        "Admin override cleared. Effective entitlement now follows the public profile subscription flag.",
+        "Admin override cleared. Effective entitlement now follows the Stripe / leftover store subscription, then the public profile flag.",
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to clear override");
@@ -193,11 +196,19 @@ export default function UserDetailPage() {
                   }
                 />
                 <Row
-                  label="Subscription flag"
+                  label="Stripe / store"
+                  value={
+                    entitlement.subscriptionActive
+                      ? "Subscription active"
+                      : "No active subscription"
+                  }
+                />
+                <Row
+                  label="Public profile flag"
                   value={
                     entitlement.publicProfileFlag
-                      ? "SnailMail Pro (public profile)"
-                      : "Free (public profile)"
+                      ? "Receives physical mail"
+                      : "Digital only"
                   }
                 />
                 <Row
